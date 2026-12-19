@@ -14,15 +14,16 @@ import (
 )
 
 type AgentConfigDelivery struct {
-	MachineIP string     `json:"machine_ip"`
-	Host      string     `json:"host"`
-	Alias     string     `json:"alias"`
-	Connected bool       `json:"connected"`
-	Revision  string     `json:"revision"`
-	Status    string     `json:"status"`
-	Error     string     `json:"error"`
-	UpdatedAt *time.Time `json:"updated_at"`
-	AppliedAt *time.Time `json:"applied_at"`
+	Health    *DeliveryHealth `json:"delivery_health,omitempty"`
+	MachineIP string          `json:"machine_ip"`
+	Host      string          `json:"host"`
+	Alias     string          `json:"alias"`
+	Connected bool            `json:"connected"`
+	Revision  string          `json:"revision"`
+	Status    string          `json:"status"`
+	Error     string          `json:"error"`
+	UpdatedAt *time.Time      `json:"updated_at"`
+	AppliedAt *time.Time      `json:"applied_at"`
 }
 
 type agentDeliveryResult struct {
@@ -36,7 +37,9 @@ func (s *Server) agentConfigDeliveries(ctx context.Context, selected map[string]
 	// connection replacement throughout its database update.
 	s.configMu.Lock()
 	connected := make(map[string]bool, len(s.configAgents))
-	for ip := range s.configAgents {
+	health := make(map[string]*DeliveryHealth, len(s.configAgents))
+	for ip, agent := range s.configAgents {
+		health[ip] = agent.health
 		connected[ip] = true
 	}
 	s.configMu.Unlock()
@@ -65,6 +68,7 @@ func (s *Server) agentConfigDeliveries(ctx context.Context, selected map[string]
 			item.AppliedAt = &at
 		}
 		item.Connected = connected[item.MachineIP]
+		item.Health = health[item.MachineIP]
 		result.Items = append(result.Items, item)
 	}
 	return result, rows.Err()

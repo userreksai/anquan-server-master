@@ -274,6 +274,9 @@ PRAGMA user_version=11;`); err != nil {
 			return err
 		}
 	}
+	if err = installEventBudget(tx); err != nil {
+		return err
+	}
 	var count int
 	if err = tx.QueryRow(`SELECT COUNT(*) FROM users WHERE username='admin'`).Scan(&count); err != nil {
 		return err

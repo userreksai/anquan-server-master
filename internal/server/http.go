@@ -184,6 +184,13 @@ func (s *Server) machines(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, e := s.Store.Machines(r.Context(), f)
+	s.configMu.Lock()
+	for i := range v.Items {
+		if peer := s.configAgents[v.Items[i].IP]; peer != nil {
+			v.Items[i].Health = peer.health
+		}
+	}
+	s.configMu.Unlock()
 	s.respond(w, v, e)
 }
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
@@ -201,6 +208,11 @@ func (s *Server) machine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, e := s.Store.Machine(r.Context(), ip)
+	s.configMu.Lock()
+	if peer := s.configAgents[ip]; peer != nil {
+		v.Health = peer.health
+	}
+	s.configMu.Unlock()
 	s.respond(w, v, e)
 }
 func (s *Server) event(w http.ResponseWriter, r *http.Request) {

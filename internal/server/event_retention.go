@@ -48,7 +48,14 @@ func (s *Server) runEventRetention(ctx context.Context, interval time.Duration) 
 				}
 				break
 			}
-			if removed < scanSummaryPruneBatchSize {
+			rotated, err := s.Store.pruneEventBudget(ctx, eventBudgetBytes)
+			if err != nil {
+				if ctx.Err() == nil {
+					s.Logger.Error("清理超限事件失败", "error", err)
+				}
+				break
+			}
+			if rotated < 1000 && removed < scanSummaryPruneBatchSize {
 				break
 			}
 			pause := time.NewTimer(10 * time.Millisecond)

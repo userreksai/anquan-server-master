@@ -17,6 +17,7 @@ type Envelope struct {
 }
 
 type Machine struct {
+	Health                   *DeliveryHealth `json:"delivery_health,omitempty"`
 	IP                       string          `json:"ip"`
 	Host                     string          `json:"host"`
 	SourceIP                 string          `json:"source_ip"`

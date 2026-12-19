@@ -643,3 +643,9 @@ func TestAgentUpdateRecoveryReportsRollbackAndFailureWithoutSuccess(t *testing.T
 		})
 	}
 }
+
+func TestAgentPatchUpgrade(t *testing.T) {
+	if !newerAgentVersion("0.7.10", "0.7.9") || newerAgentVersion("0.7.9", "0.7.10") {
+		t.Fatal("incorrect patch comparison")
+	}
+}

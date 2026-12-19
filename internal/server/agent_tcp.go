@@ -19,7 +19,19 @@ const maxAgentTCPConnections = 1024
 
 // Frames are newline-delimited JSON. Ciphertext is armored age encrypted to
 // the fixed agent recipient; revision is its lowercase SHA-256 digest.
+type DeliveryHealth struct {
+	Pending  int   `json:"pending"`
+	Limit    int   `json:"limit"`
+	Bytes    int64 `json:"bytes"`
+	MaxBytes int64 `json:"max_bytes"`
+	LastACK  int64 `json:"last_ack"`
+	Failed   bool  `json:"failed"`
+	Disabled bool  `json:"disabled"`
+	Local    bool  `json:"local"`
+}
+
 type agentConfigFrame struct {
+	Health             *DeliveryHealth        `json:"delivery_health,omitempty"`
 	Version            int                    `json:"version"`
 	Type               string                 `json:"type"`
 	IP                 string                 `json:"ip,omitempty"`
@@ -49,6 +61,7 @@ type agentConfigFrame struct {
 }
 
 type agentConfigConnection struct {
+	health             *DeliveryHealth // guarded by Server.configMu
 	conn               net.Conn
 	ip                 string
 	updates            chan struct{}
@@ -282,6 +295,9 @@ func (s *Server) serveConfigAgent(ctx context.Context, agent *agentConfigConnect
 		}
 		switch frame.Type {
 		case "ping":
+			s.configMu.Lock()
+			agent.health = frame.Health
+			s.configMu.Unlock()
 			if err := s.Store.touchConfigAgent(ctx, agent.ip, "", ""); err != nil {
 				return
 			}

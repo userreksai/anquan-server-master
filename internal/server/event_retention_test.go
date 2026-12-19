@@ -198,3 +198,25 @@ func TestEventRetentionContinuesCheckingAfterStartup(t *testing.T) {
 	insertRetentionEvents(t, s, "later", "scan_summary", now.Add(-48*time.Hour), now, 1)
 	waitRetentionCount(t, s, "later", 0)
 }
+
+func TestEventBudgetOldestFirst(t *testing.T) {
+	s, _ := testStore(t)
+	now := time.Now()
+	retentionMachine(t, s, now)
+	insertRetentionEvents(t, s, "early", "alert", now, now, 2)
+	insertRetentionEvents(t, s, "late", "ssh_login", now.Add(-time.Hour), now, 1)
+	if _, err := s.DB.Exec("UPDATE events SET data='中文' WHERE event_id='late-0'"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.pruneEventBudget(context.Background(), 6); err != nil || n != 2 {
+		t.Fatalf("removed %d: %v", n, err)
+	}
+	var id string
+	var size int
+	if err := s.DB.QueryRow("SELECT event_id,bytes FROM events,event_usage").Scan(&id, &size); err != nil || id != "late-0" || size != 6 {
+		t.Fatalf("%s %d %v", id, size, err)
+	}
+	if n, err := s.pruneEventBudget(context.Background(), 6); err != nil || n != 0 {
+		t.Fatalf("at boundary %d %v", n, err)
+	}
+}

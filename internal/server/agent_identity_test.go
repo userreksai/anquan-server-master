@@ -124,11 +124,18 @@ func TestReportedLocalIPsKeepAgentsBehindOneRelaySeparate(t *testing.T) {
 	firstConfig := deliver(firstIP, "server: []\n", first, firstReader)
 	// The second connection must still be alive and must not receive the first
 	// node's update. A ping also makes an accidental extra config observable.
-	if err := writeAgentFrame(second, agentConfigFrame{Version: 1, Type: "ping"}); err != nil {
+	if err := writeAgentFrame(second, agentConfigFrame{Version: 1, Type: "ping", Health: &DeliveryHealth{Pending: 10000, Limit: 10000, Failed: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if pong := receiveConfigFrame(t, second, secondReader); pong.Type != "pong" {
 		t.Fatalf("one relay routed an assignment to the other node: %+v", pong)
+	}
+	status := waitConfigStatus(t, s, secondIP, "unassigned", true)
+	if status.Health == nil || status.Health.Pending != 10000 || !status.Health.Failed {
+		t.Fatalf("missing outbox status: %+v", status.Health)
+	}
+	if waitConfigStatus(t, s, firstIP, "pending", true).Health != nil {
+		t.Fatal("status leaked to another machine")
 	}
 	secondConfig := deliver(secondIP, "server: []\ninterval: 60\n", second, secondReader)
 	if firstConfig.Revision == secondConfig.Revision {
