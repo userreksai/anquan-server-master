@@ -34,7 +34,12 @@ const (
 
 // Only known official package/release origins are enabled by default. Operators
 // can add exact hostnames; arbitrary wildcard proxy rules are not accepted.
-var defaultPackageHosts = []string{
+var defaultPackageHosts = slices.Concat(v11PackageHosts, []string{
+	"mirrors.ctyun.cn", "cn.archive.ubuntu.com", "mirrors.cloud.aliyuncs.com",
+})
+
+// Frozen for the one-time migration of unchanged defaults.
+var v11PackageHosts = []string{
 	"archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "*.ec2.archive.ubuntu.com",
 	"deb.debian.org", "security.debian.org",
 	"github.com", "api.github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
@@ -232,19 +237,24 @@ func (p *packageDownloads) target(ctx context.Context, target string, allowed []
 		return nil, errors.New("下载仅允许域名的 80 或 443 端口")
 	}
 	host, err = packageHost(host)
-	if err != nil || !allowedPackageHost(host, allowed) {
-		return nil, errors.New("下载源不在允许列表")
+	if err != nil {
+		return nil, err
+	}
+	if !allowedPackageHost(host, allowed) {
+		return nil, errors.New("下载源不在允许列表: " + host)
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	ips, err := p.lookup(lookupCtx, host)
 	if err != nil || len(ips) == 0 {
-		return nil, errors.New("下载源 DNS 解析失败")
+		return nil, errors.New("下载源 DNS 解析失败: " + host)
 	}
 	addresses := make([]string, 0, len(ips))
 	for _, ip := range ips {
-		if !publicPackageIP(ip) {
-			return nil, errors.New("下载源解析到非公网地址，已拒绝")
+		// Only this exact origin may use the Alibaba Cloud mirror in shared address space.
+		aliyunMirror := host == "mirrors.cloud.aliyuncs.com" && ip.Unmap() == netip.MustParseAddr("100.100.2.148")
+		if !aliyunMirror && !publicPackageIP(ip) {
+			return nil, errors.New("下载源解析到非公网地址，已拒绝: " + host + " " + ip.String())
 		}
 		addresses = append(addresses, net.JoinHostPort(ip.Unmap().String(), port))
 	}
@@ -529,7 +539,7 @@ func (s *Server) relayPackage(ctx context.Context, peer *agentConfigConnection, 
 		}
 	}
 	if err != nil {
-		return errors.New("主控连接下载源失败")
+		return errors.New("主控连接下载源失败: " + frame.Target)
 	}
 	p.mu.Lock()
 	if p.leases[lease.token] != lease || streamCtx.Err() != nil {

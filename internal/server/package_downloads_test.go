@@ -460,3 +460,57 @@ func TestLargeAgentFailureAcknowledgementIsStoredWithoutDisconnect(t *testing.T)
 		t.Fatal("long failure disconnected configuration connection")
 	}
 }
+
+func TestPackageCloudMirrors(t *testing.T) {
+	const ali = "mirrors.cloud.aliyuncs.com"
+	for _, c := range []struct {
+		host, ip string
+		ok       bool
+	}{
+		{ali + ":80", "100.100.2.148", true},
+		{"mirrors.ctyun.cn:443", "171.105.62.2", true},
+		{"cn.archive.ubuntu.com:80", "45.125.0.6", true},
+		{"mirrors.ctyun.cn:443", "100.100.2.148", false},
+		{ali + ":80", "100.100.2.149", false},
+		{ali + ":80", "100.100.100.200", false},
+	} {
+		p := &packageDownloads{lookup: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr(c.ip)}, nil
+		}}
+		got, err := p.target(t.Context(), c.host, defaultPackageHosts)
+		_, port, _ := net.SplitHostPort(c.host)
+		if (err == nil) != c.ok || c.ok && !reflect.DeepEqual(got, []string{net.JoinHostPort(c.ip, port)}) {
+			t.Errorf("%+v: %v %v", c, got, err)
+		}
+		if _, err := p.target(t.Context(), c.host, []string{"archive.ubuntu.com"}); err == nil {
+			t.Error("custom allowlist bypassed")
+		}
+	}
+}
+
+func TestPackageCloudMigration(t *testing.T) {
+	s, _ := testStore(t)
+	for _, hosts := range [][]string{v11PackageHosts, {"archive.ubuntu.com"}} {
+		raw, err := json.Marshal(hosts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.DB.Exec("INSERT OR REPLACE INTO package_download_settings(id,window_minutes,allowed_hosts) VALUES(1,30,?)", string(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.DB.Exec("PRAGMA user_version=11"); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.migrate(); err != nil {
+			t.Fatal(err)
+		}
+		want := hosts
+		if reflect.DeepEqual(hosts, v11PackageHosts) {
+			want = defaultPackageHosts
+		}
+		p := testServer(s).packages
+		if !reflect.DeepEqual(p.hosts, want) || p.enabled || p.window != 30 {
+			t.Fatalf("unexpected settings: %+v", p.hosts)
+		}
+	}
+}

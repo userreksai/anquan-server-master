@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
@@ -121,7 +122,7 @@ func (s *Store) migrate() error {
 	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&schemaVersion); err != nil {
 		return err
 	}
-	if schemaVersion > 11 {
+	if schemaVersion > 12 {
 		return fmt.Errorf("unsupported database schema version %d", schemaVersion)
 	}
 	_, err = tx.Exec(`
@@ -253,6 +254,23 @@ CREATE TABLE IF NOT EXISTS agent_update_jobs (
  error TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL, completed_at INTEGER
 );
 PRAGMA user_version=11;`); err != nil {
+			return err
+		}
+	}
+
+	if schemaVersion < 12 {
+		oldHosts, err := json.Marshal(v11PackageHosts)
+		if err != nil {
+			return err
+		}
+		newHosts, err := json.Marshal(defaultPackageHosts)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`UPDATE package_download_settings SET allowed_hosts=? WHERE id=1 AND allowed_hosts=?`, string(newHosts), string(oldHosts)); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`PRAGMA user_version=12;`); err != nil {
 			return err
 		}
 	}
